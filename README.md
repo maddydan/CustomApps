@@ -1,6 +1,6 @@
 # Therapist booking MVP
 
-A mobile-first Next.js scaffold for a therapist landing page, patient booking flow, and small therapist admin area. This first phase is UI and architecture only: Supabase, Stripe, and Resend are deliberately not connected yet.
+A mobile-first Next.js scaffold for a therapist landing page, patient booking flow, and small therapist admin area. The Supabase database schema is initialized; application persistence, authentication, Stripe, and Resend are not connected to the UI yet.
 
 The placeholder brand and content (`Willow & Mind Therapy`, Maya Bennett, and all example bookings) are fictional and should be replaced before launch.
 
@@ -14,8 +14,9 @@ The placeholder brand and content (`Willow & Mind Therapy`, Maya Bennett, and al
 - General availability preview at `/admin/availability`
 - Mobile-first public and admin layouts
 - Strict TypeScript, Tailwind CSS v4, and shadcn/ui primitives
+- Versioned Supabase migration for businesses, services, availability, bookings, admin membership, overlap protection, and Row Level Security
 
-Not implemented: authentication, database persistence, availability calculation, double-booking protection, Stripe Checkout, webhooks, transactional email, or production patient-data handling.
+Not implemented: application-level authentication or persistence, availability calculation, Stripe Checkout, webhooks, transactional email, or production patient-data handling. The database already rejects overlapping pending/confirmed booking windows, but no booking endpoint uses it yet.
 
 ## Stack
 
@@ -24,7 +25,8 @@ Not implemented: authentication, database persistence, availability calculation,
 - Tailwind CSS v4
 - shadcn/ui
 - pnpm
-- Planned: Supabase PostgreSQL and Auth, Stripe Checkout, Resend, Vercel
+- Supabase PostgreSQL schema and migration tooling (Auth integration is planned)
+- Planned: Stripe Checkout, Resend, Vercel
 
 ## Directory architecture
 
@@ -57,6 +59,11 @@ src/
 │   ├── bookings/                 # Booking model and temporary data
 │   └── services/                 # Service model and catalog data
 └── lib/                          # Framework-agnostic helpers
+
+supabase/
+├── config.toml                   # Local Supabase/Auth configuration
+├── migrations/                   # Versioned database changes
+└── seed.sql                      # Synthetic local-only demo data
 ```
 
 Route files stay focused on composition. Business-shaped types and current placeholder data live in `features`, while reusable business identity lives in `config`. When integrations are added, mock arrays can be replaced by server-side repositories without moving the UI or coupling it directly to Supabase/Stripe SDKs.
@@ -96,6 +103,29 @@ pnpm start
 
 The current scaffold does not require real environment values to render or build.
 
+## Supabase database workflow
+
+The repository is linked locally to Supabase project `oqfjxkmmzmzcylvqgoes` in Canada Central. The link metadata and access token are local/ignored; no secret is committed. Keep this development project limited to synthetic data until the privacy, residency, retention, and consent requirements for the Mexico launch are reviewed.
+
+The project pins Supabase CLI `2.101.0` because `2.112.0` currently fails to link this project while parsing API-key timestamps. Use the project-local CLI through pnpm:
+
+```bash
+pnpm exec supabase login
+pnpm exec supabase link --project-ref oqfjxkmmzmzcylvqgoes
+pnpm exec supabase migration list
+pnpm exec supabase db lint --linked --level warning
+```
+
+Create and deploy future database changes as migrations:
+
+```bash
+pnpm exec supabase migration new descriptive_change_name
+pnpm exec supabase db push --dry-run
+pnpm exec supabase db push
+```
+
+Do not edit the production schema manually in the dashboard. The committed `seed.sql` contains fictional data and is for local development only; `db push` does not apply it unless seed inclusion is explicitly requested.
+
 ## Environment setup for the integration phase
 
 1. **Local toolchain**
@@ -103,13 +133,14 @@ The current scaffold does not require real environment values to render or build
    - Use a separate development/test configuration; never use production customer data locally.
 
 2. **Supabase**
-   - Create a Supabase project for development and another for production.
+   - The development project and initial migration now exist. Create a separate production project before launch.
    - Copy the project URL and browser-safe anon key into `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
    - Keep `SUPABASE_SERVICE_ROLE_KEY` server-only; never expose it with a `NEXT_PUBLIC_` prefix.
-   - Enable email/password authentication for the therapist administrator only and create the initial admin user.
+   - In Authentication > Users, create the therapist administrator. Then disable public email signups so only invited/administrator-created users can authenticate.
+   - Add that Auth user's UUID to `business_members` after the real business record is created. Do this with a new reviewed migration or a controlled server-side bootstrap script, not from the browser client.
    - Add localhost and deployed Vercel URLs to the allowed auth redirect URLs.
-   - In the next phase, add migrations for services, weekly availability, bookings, and Stripe event idempotency. Apply Row Level Security before using real data.
-   - Optional for fully local database testing: install Docker Desktop and the Supabase CLI, then use `supabase start` in a future phase once migrations exist.
+   - Add Stripe event/idempotency fields only when payment integration starts. The core tables and Row Level Security are already migrated.
+   - For fully local database testing, install Docker Desktop, then run `pnpm exec supabase start` and `pnpm exec supabase db reset`.
 
 3. **Stripe**
    - Create a Stripe account and keep the development project in test mode.
