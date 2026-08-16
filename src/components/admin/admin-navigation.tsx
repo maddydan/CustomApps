@@ -9,7 +9,7 @@ const navigation = [
   { href: "/admin/availability", label: "Availability", icon: CalendarClock },
 ] as const;
 
-export function AdminTopBar() {
+export function AdminTopBar({ signOutAction }: { signOutAction: () => Promise<void> }) {
   return (
     <header className="border-b bg-card">
       <Container className="flex h-16 items-center justify-between gap-4">
@@ -29,13 +29,15 @@ export function AdminTopBar() {
           >
             View site <ExternalLink className="size-3.5" aria-hidden="true" />
           </Link>
-          <Link
-            href="/admin"
-            className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            <LogOut className="size-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Sign out</span>
-          </Link>
+          <form action={signOutAction}>
+            <button
+              type="submit"
+              className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <LogOut className="size-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Sign out</span>
+            </button>
+          </form>
         </div>
       </Container>
     </header>

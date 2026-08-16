@@ -1,6 +1,6 @@
 # Therapist booking MVP
 
-A mobile-first Next.js scaffold for a therapist landing page, patient booking flow, and small therapist admin area. The Supabase database schema is initialized; application persistence, authentication, Stripe, and Resend are not connected to the UI yet.
+A mobile-first Next.js scaffold for a therapist landing page, patient booking flow, and small therapist admin area. The Supabase database and therapist-only authentication are connected; booking persistence, Stripe, and Resend are not connected yet.
 
 The placeholder brand and content (`Willow & Mind Therapy`, Maya Bennett, and all example bookings) are fictional and should be replaced before launch.
 
@@ -9,14 +9,15 @@ The placeholder brand and content (`Willow & Mind Therapy`, Maya Bennett, and al
 - Public therapist landing page at `/`
 - Booking form shell at `/book`
 - Booking confirmation shell at `/booking/success`
-- Therapist sign-in shell at `/admin`
+- Supabase-backed therapist sign-in and sign-out at `/admin`
 - Upcoming booking preview at `/admin/bookings`
 - General availability preview at `/admin/availability`
 - Mobile-first public and admin layouts
 - Strict TypeScript, Tailwind CSS v4, and shadcn/ui primitives
 - Versioned Supabase migration for businesses, services, availability, bookings, admin membership, overlap protection, and Row Level Security
+- Cookie-based Supabase SSR session refresh and server-side protection for `/admin/*`
 
-Not implemented: application-level authentication or persistence, availability calculation, Stripe Checkout, webhooks, transactional email, or production patient-data handling. The database already rejects overlapping pending/confirmed booking windows, but no booking endpoint uses it yet.
+Not implemented: database-backed booking/availability screens, availability calculation, Stripe Checkout, webhooks, transactional email, or production patient-data handling. The database already rejects overlapping pending/confirmed booking windows, but no booking endpoint uses it yet.
 
 ## Stack
 
@@ -25,7 +26,7 @@ Not implemented: application-level authentication or persistence, availability c
 - Tailwind CSS v4
 - shadcn/ui
 - pnpm
-- Supabase PostgreSQL schema and migration tooling (Auth integration is planned)
+- Supabase PostgreSQL, Auth, SSR clients, and migration tooling
 - Planned: Stripe Checkout, Resend, Vercel
 
 ## Directory architecture
@@ -39,7 +40,7 @@ src/
 │   │   ├── layout.tsx
 │   │   └── page.tsx
 │   ├── admin/
-│   │   ├── (dashboard)/         # Authenticated-area shell; auth is not wired yet
+│   │   ├── (dashboard)/         # Session- and membership-protected admin routes
 │   │   │   ├── availability/
 │   │   │   ├── bookings/
 │   │   │   └── layout.tsx
@@ -47,6 +48,7 @@ src/
 │   │   └── page.tsx
 │   ├── globals.css
 │   └── layout.tsx
+├── proxy.ts                     # Refreshes Supabase Auth cookies for admin routes
 ├── components/
 │   ├── admin/                    # Admin-only navigation and shell pieces
 │   ├── shared/                   # Cross-section layout primitives
@@ -58,7 +60,8 @@ src/
 │   ├── availability/             # Availability model and temporary data
 │   ├── bookings/                 # Booking model and temporary data
 │   └── services/                 # Service model and catalog data
-└── lib/                          # Framework-agnostic helpers
+└── lib/
+    └── supabase/                 # Browser/server clients and admin authorization
 
 supabase/
 ├── config.toml                   # Local Supabase/Auth configuration
@@ -101,7 +104,7 @@ pnpm build
 pnpm start
 ```
 
-The current scaffold does not require real environment values to render or build.
+The admin routes require the hosted Supabase URL and publishable key in `.env.local`. Docker is not required when testing against the linked hosted development project.
 
 ## Supabase database workflow
 
@@ -114,6 +117,7 @@ pnpm exec supabase login
 pnpm exec supabase link --project-ref oqfjxkmmzmzcylvqgoes
 pnpm exec supabase migration list
 pnpm exec supabase db lint --linked --level warning
+pnpm exec supabase config push
 ```
 
 Create and deploy future database changes as migrations:
@@ -126,7 +130,7 @@ pnpm exec supabase db push
 
 Do not edit the production schema manually in the dashboard. The committed `seed.sql` contains fictional data and is for local development only; `db push` does not apply it unless seed inclusion is explicitly requested.
 
-## Environment setup for the integration phase
+## Environment and remaining integration setup
 
 1. **Local toolchain**
    - Install Node.js 24 LTS and pnpm 10.33.2.
@@ -134,13 +138,15 @@ Do not edit the production schema manually in the dashboard. The committed `seed
 
 2. **Supabase**
    - The development project and initial migration now exist. Create a separate production project before launch.
-   - Copy the project URL and browser-safe anon key into `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+   - Copy the project URL and browser-safe publishable key into `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
    - Keep `SUPABASE_SERVICE_ROLE_KEY` server-only; never expose it with a `NEXT_PUBLIC_` prefix.
-   - In Authentication > Users, create the therapist administrator. Then disable public email signups so only invited/administrator-created users can authenticate.
+   - Public signup is disabled globally. The Email provider stays enabled so invited admins can sign in and recover passwords. Passwords require at least 10 characters with uppercase, lowercase, and numeric characters.
+   - For local invitation or recovery links, keep `pnpm dev` running and open the email link on the same computer because it redirects to `http://localhost:3000/admin/update-password`.
+   - In Authentication > Users, create the therapist administrator with email confirmed.
    - Add that Auth user's UUID to `business_members` after the real business record is created. Do this with a new reviewed migration or a controlled server-side bootstrap script, not from the browser client.
-   - Add localhost and deployed Vercel URLs to the allowed auth redirect URLs.
+   - Add deployed Vercel URLs to the allowed auth redirect URLs when password reset or email-link flows are implemented.
    - Add Stripe event/idempotency fields only when payment integration starts. The core tables and Row Level Security are already migrated.
-   - For fully local database testing, install Docker Desktop, then run `pnpm exec supabase start` and `pnpm exec supabase db reset`.
+   - The current workflow targets the hosted development project and does not require Docker. Docker remains optional if an isolated local Supabase stack is wanted later.
 
 3. **Stripe**
    - Create a Stripe account and keep the development project in test mode.
@@ -166,10 +172,10 @@ Do not edit the production schema manually in the dashboard. The committed `seed
 
 ## Planned integration boundaries
 
-- Supabase calls should run in server-only modules and Route Handlers/Server Actions.
+- Sensitive Supabase calls run in server-only modules and Server Actions; browser clients use only the publishable key and remain constrained by Row Level Security.
 - Stripe Checkout sessions should be created on the server. A verified webhook should finalize payment state.
 - Resend confirmation should be triggered after the verified paid-booking transition.
 - Only name, email, chosen service, appointment time, payment reference, and operational timestamps should be stored unless requirements change.
-- `/admin/*` dashboard routes should be protected server-side once Supabase Auth is connected.
+- `/admin/*` dashboard routes require both verified Supabase claims and a `business_members` row.
 
 Do not add medical notes, intake details, patient accounts, or unrelated CRM features to this MVP.
